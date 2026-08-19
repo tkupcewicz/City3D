@@ -83,6 +83,15 @@ Our method generates a footprint for each building and then reconstructs it. Tes
 
 - [City3D](https://github.com/tudelft3d/City3D/tree/main/code/City3D): This is a demo version of our method with a graphical user interface (GUI). The demo provides a simple interface with numbered buttons. To run the workflow, click the buttons sequentially as specified. The UI was adapted from [PolyFit](https://github.com/LiangliangNan/PolyFit).
 
+- [City3D_CLI](https://github.com/tudelft3d/City3D/tree/main/code/CLI): A generic command-line interface covering both workflows above without editing any source code:
+    ```
+    City3D_CLI <point_cloud.ply> <output_model.obj> --footprint <footprint.obj>   # reconstruct a scene with footprint data
+    City3D_CLI <point_cloud.ply> <output_model.obj>                               # single building; footprint generated from the points
+    ```
+    The parameters described in [Parameter Tuning](./Parameters.md) are available as command-line
+    options; run `City3D_CLI --help` for the full list. Together with the `CITY3D_BUILD_GUI` CMake option (`-DCITY3D_BUILD_GUI=OFF`),
+    the command-line programs can be built and used on systems without Qt.
+
 <p align="center"> 
      <img src="./images/GUI.png" width="600"> 
 </p>
