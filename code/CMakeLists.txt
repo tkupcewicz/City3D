@@ -76,9 +76,13 @@ SET(CMAKE_RUNTIME_OUTPUT_DIRECTORY
 
 ################################################################################
 
+option(CITY3D_BUILD_GUI "Build the City3D GUI demo (requires Qt)" ON)
+
 add_subdirectory(3rd_party/3rd_scip)
 add_subdirectory(3rd_party/3rd_soplex)
-add_subdirectory(3rd_party/3rd_QGLViewer)
+if (CITY3D_BUILD_GUI)
+    add_subdirectory(3rd_party/3rd_QGLViewer)
+endif ()
 add_subdirectory(3rd_party/3rd_glew)
 add_subdirectory(3rd_party/3rd_rply)
 add_subdirectory(3rd_party/3rd_LAStools)
@@ -91,6 +95,8 @@ add_subdirectory(method)
 
 add_subdirectory(CLI_Example_1)  # command line example
 add_subdirectory(CLI_Example_2)  # command line example
-add_subdirectory(City3D)         # demo with GUI
+if (CITY3D_BUILD_GUI)
+    add_subdirectory(City3D)     # demo with GUI
+endif ()
 
 
