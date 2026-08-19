@@ -1,5 +1,6 @@
 ﻿#include "reconstruction.h"
 #include "hypothesis_generator.h"
+#include "mesh_finalization.h"
 #include "face_selection.h"
 #include "point_set_normals.h"
 #include "cgal_types.h"
@@ -31,6 +32,14 @@
 #include <utility>
 #include <CGAL/Delaunay_triangulation_2.h>
 #include <CGAL/interpolation_functions.h>
+#include <CGAL/Constrained_Delaunay_triangulation_2.h>
+#include <CGAL/Constrained_triangulation_plus_2.h>
+#include <CGAL/mark_domain_in_triangulation.h>
+#include <boost/property_map/property_map.hpp>
+#include <unordered_map>
+#include <map>
+#include <set>
+#include <tuple>
 
 typedef CGAL::Exact_predicates_inexact_constructions_kernel K;
 typedef K::FT FT;
@@ -742,148 +751,294 @@ Map *Reconstruction::reconstruct_single_building(PointSet *roof_pset,
 
     const std::string footprint_file_name  = Method::intermediate_dir + "/" + index_string + "_Footprint.obj";
 
-    // refine planes
-    HypothesisGenerator hypo(roof_pset);
-    hypo.refine_planes();
-    // generate candidate faces
-    PolyFitInfo polyfit_info;
-    Map *hypothesis = hypo.generate(&polyfit_info, footprint, line_segments);
-    if (!hypothesis) {
-        if (!save_footprint(footprint, roof_pset->offset(), footprint_file_name))
-            Logger::err("-") << "failed to save footprint as mesh into file: " << footprint_file_name << std::endl;
-        return nullptr;
-    }
+    // The faces of the final model (the selected roof faces plus the walls
+    // and the floor closing them towards the ground) are collected as plain
+    // polygons within the scope below and assembled into a fresh mesh
+    // afterwards. The scope matters: HypothesisGenerator, PolyFitInfo and
+    // FaceSelection all hold attribute handles bound to the candidate-face
+    // map, so that map can only be deleted after all three are gone.
+    std::vector<Polygon3d> final_faces;
+    std::vector<Color> final_colors;
+    Map* hypothesis = nullptr;
+    bool success = false;
+    {
+        // refine planes
+        HypothesisGenerator hypo(roof_pset);
+        hypo.refine_planes();
 
-    // in case huge number of candidate faces, we may skip the reconstruction (because no solver can solve the involved
-    // optimization problem within a reasonable time window).
-    if (hypothesis->size_of_facets() > Method::max_allowed_candidate_faces) {
-        // save footprint
-        if (!save_footprint(footprint, roof_pset->offset(), footprint_file_name))
-            Logger::err("-") << "failed to save footprint as mesh into file: " << footprint_file_name << std::endl;
-        // save detected lines
-        const std::string line_segments_file_name = Method::intermediate_dir + "/" + index_string + "_DetectedLineSegments.xyz";
-        std::ofstream output(line_segments_file_name.c_str());
-        if (output.fail())
-            Logger::err("-") << "could not create file for saving: " << line_segments_file_name;
-        else {
-            for (auto p: line_segments)
-                output << p << std::endl;
-        }
-
-        int initial_num_candidate_faces = hypothesis->size_of_facets();
-        // we may compromise: exclude the detected vertical planes and use only those derived from the footprint.
-        delete hypothesis;
-        std::vector<vec3> detected_line_segments = {};
-        hypothesis = hypo.generate(&polyfit_info, footprint, detected_line_segments);
-        if (hypothesis->size_of_facets() > Method::max_allowed_candidate_faces) { // still too many
-            Logger::err("-") << "too many candidate faces (" << initial_num_candidate_faces << " -> " << hypothesis->size_of_facets() << " by excluding detected lines). Reconstruction skipped, or it would take too much time" << std::endl;
-            status = -1;
-            return nullptr;
-        }
-        else {
-            Logger::warn("-") << "too many candidate faces (" << initial_num_candidate_faces << " -> " << hypothesis->size_of_facets() << " by excluding detected lines). Reconstruction compromised" << std::endl;
-            status = 0;
-        }
-    }
-
-    std::vector<Plane3d *> v = hypo.get_vertical_planes();
-    // generate quality measures
-    polyfit_info.generate(roof_pset, hypothesis, v, false);
-
-    FaceSelection selector(roof_pset, hypothesis);
-    bool success = selector.optimize(&polyfit_info, footprint, v, solver_name);
-    if (success) {
-        extrude_boundary_to_ground(hypothesis, Geom::facet_plane(footprint), &polyfit_info);
-        Geom::merge_into_source(hypothesis, footprint);
-        if (hypothesis->size_of_facets() == 0) {
-            delete hypothesis;
-            status = -1;
+        // generate candidate faces
+        PolyFitInfo polyfit_info;
+        hypothesis = hypo.generate(&polyfit_info, footprint, line_segments);
+        if (!hypothesis) {
             if (!save_footprint(footprint, roof_pset->offset(), footprint_file_name))
                 Logger::err("-") << "failed to save footprint as mesh into file: " << footprint_file_name << std::endl;
             return nullptr;
         }
 
-        if (status == 0) { // if known to be compromised
-            const std::string reconstruction_file_name = Method::intermediate_dir + "/" + index_string + "_Compromised_Result.obj";
-            hypothesis->set_offset(roof_pset->offset());
-            MapIO::save(reconstruction_file_name, hypothesis);
-        }
-        else
-            status = 1; // if reached here, then successful
-        return hypothesis;
-    }
-    else {
-        if (!save_footprint(footprint, roof_pset->offset(), footprint_file_name))
-            Logger::err("-") << "failed to save footprint as mesh into file: " << footprint_file_name << std::endl;
+        // in case huge number of candidate faces, we may skip the reconstruction (because no solver can solve the involved
+        // optimization problem within a reasonable time window).
+        if (hypothesis->size_of_facets() > Method::max_allowed_candidate_faces) {
+            // save footprint
+            if (!save_footprint(footprint, roof_pset->offset(), footprint_file_name))
+                Logger::err("-") << "failed to save footprint as mesh into file: " << footprint_file_name << std::endl;
+            // save detected lines
+            const std::string line_segments_file_name = Method::intermediate_dir + "/" + index_string + "_DetectedLineSegments.xyz";
+            std::ofstream output(line_segments_file_name.c_str());
+            if (output.fail())
+                Logger::err("-") << "could not create file for saving: " << line_segments_file_name;
+            else {
+                for (auto p: line_segments)
+                    output << p << std::endl;
+            }
 
-        const std::string candidate_faces_file_name = Method::intermediate_dir + "/" + index_string + "_Failed_JustCandidateFaces.obj";
-        hypothesis->set_offset(roof_pset->offset());
-        MapIO::save(candidate_faces_file_name, hypothesis);
-        Logger::err("-") << "reconstruction failed (in face selection)" << std::endl;
-        delete hypothesis;
+            int initial_num_candidate_faces = hypothesis->size_of_facets();
+            // we may compromise: exclude the detected vertical planes and use only those derived from the footprint.
+            delete hypothesis;
+            std::vector<vec3> detected_line_segments = {};
+            hypothesis = hypo.generate(&polyfit_info, footprint, detected_line_segments);
+            if (hypothesis->size_of_facets() > Method::max_allowed_candidate_faces) { // still too many
+                Logger::err("-") << "too many candidate faces (" << initial_num_candidate_faces << " -> " << hypothesis->size_of_facets() << " by excluding detected lines). Reconstruction skipped, or it would take too much time" << std::endl;
+                status = -1;
+                return nullptr;
+            }
+            else {
+                Logger::warn("-") << "too many candidate faces (" << initial_num_candidate_faces << " -> " << hypothesis->size_of_facets() << " by excluding detected lines). Reconstruction compromised" << std::endl;
+                status = 0;
+            }
+        }
+
+        std::vector<Plane3d *> v = hypo.get_vertical_planes();
+        // generate quality measures
+        polyfit_info.generate(roof_pset, hypothesis, v, false);
+
+        FaceSelection selector(roof_pset, hypothesis);
+        success = selector.optimize(&polyfit_info, footprint, v, solver_name);
+
+        if (success) {
+            // the selected roof faces...
+            MapFacetAttribute<Color> color(hypothesis, "color");
+            FOR_EACH_FACET(Map, hypothesis, it) {
+                final_faces.push_back(it->to_polygon());
+                final_colors.push_back(color[it]);
+            }
+            // ... plus the walls and the floor closing them to the ground
+            // (the floor comes from the projected roof boundary, so the
+            // footprint polygon is no longer merged into the model)
+            const std::size_t num_roof_faces = final_faces.size();
+            extrude_boundary_to_ground(hypothesis, Geom::facet_plane(footprint), final_faces);
+            for (std::size_t i = num_roof_faces; i < final_faces.size(); ++i)
+                final_colors.push_back(random_color());
+        }
+        else {
+            if (!save_footprint(footprint, roof_pset->offset(), footprint_file_name))
+                Logger::err("-") << "failed to save footprint as mesh into file: " << footprint_file_name << std::endl;
+
+            const std::string candidate_faces_file_name = Method::intermediate_dir + "/" + index_string + "_Failed_JustCandidateFaces.obj";
+            hypothesis->set_offset(roof_pset->offset());
+            MapIO::save(candidate_faces_file_name, hypothesis);
+            Logger::err("-") << "reconstruction failed (in face selection)" << std::endl;
+        }
+    } // attribute handles of PolyFitInfo and FaceSelection unbind here
+    delete hypothesis;
+
+    if (!success) {
         status = -1;
         return nullptr;
     }
+
+    bool closed = false;
+    Map* model = build_finalized_mesh(final_faces, final_colors, closed);
+    if (!model) {
+        status = -1;
+        if (!save_footprint(footprint, roof_pset->offset(), footprint_file_name))
+            Logger::err("-") << "failed to save footprint as mesh into file: " << footprint_file_name << std::endl;
+        return nullptr;
+    }
+    if (!closed)
+        Logger::warn("-") << "reconstructed model is not watertight" << std::endl;
+
+    if (status == 0) { // if known to be compromised
+        const std::string reconstruction_file_name = Method::intermediate_dir + "/" + index_string + "_Compromised_Result.obj";
+        model->set_offset(roof_pset->offset());
+        MapIO::save(reconstruction_file_name, model);
+    }
+    else
+        status = 1; // if reached here, then successful
+    return model;
 }
 
-#define SIMPLE_EXTRUSION
+namespace {
 
-void Reconstruction::extrude_boundary_to_ground(Map *model, const Plane3d &ground, PolyFitInfo *polyfit_info)
+// exact-coordinate helpers: all wall/floor points at the same location are
+// produced by the same arithmetic, so bitwise comparison is sufficient
+inline bool same_point(const vec3& p, const vec3& q)
 {
-#ifdef SIMPLE_EXTRUSION // a planar wall might contain multiple pieces
+    return p.x == q.x && p.y == q.y && p.z == q.z;
+}
 
+} // namespace
+
+// Collects the walls and the floor that close the selected roof surface
+// towards the ground. Nothing is added to 'model'; the collected polygons
+// are combined with the roof faces by build_finalized_mesh (which merges
+// vertices with identical coordinates), so the closure only needs to be
+// exact geometrically:
+//  - one wall is emitted per boundary edge, so no assumption is made about
+//    the (inconsistent) orientations of the candidate faces;
+//  - the floor is a constrained triangulation of the projected boundary
+//    edges (odd-even rule), so every wall-bottom vertex is a floor vertex -
+//    the footprint polygon with its unsplit edges is not involved (issue #21);
+//  - wall bottoms follow the sub-constraint chains of the triangulation, so
+//    overlapping projections stay conforming;
+//  - vertical wall sides are split at every roof-boundary height occurring at
+//    the same location, which closes the slits at height jumps on the
+//    boundary (there, the connecting vertical strip has zero width and only
+//    exists as edges).
+void Reconstruction::extrude_boundary_to_ground(Map *model, const Plane3d &ground,
+                                                std::vector<Polygon3d> &closure_faces)
+{
     MapHalfedgeAttribute<bool> is_boundary(model, "is_boundary");
-    std::vector<Polygon3d> polygons;
+    std::vector<Map::Halfedge*> boundary;
     FOR_EACH_HALFEDGE(Map, model, it)
     {
         if (is_boundary[it])
+            boundary.push_back(&*it);
+    }
+    if (boundary.empty())
+        return;
+
+    typedef std::pair<double, double> XY;
+
+    // all roof-boundary heights per ground location, for splitting the
+    // vertical wall sides
+    std::map<XY, std::set<double> > heights_at;
+    for (Map::Halfedge* h : boundary)
+    {
+        const vec3& a = h->vertex()->point();
+        const vec3& b = h->opposite()->vertex()->point();
+        heights_at[XY(a.x, a.y)].insert(a.z);
+        heights_at[XY(b.x, b.y)].insert(b.z);
+    }
+
+    // the floor: a constrained triangulation of the projected boundary edges
+    typedef CGAL::Triangulation_vertex_base_2<K>                      Vb;
+    typedef CGAL::Constrained_triangulation_face_base_2<K>            Fb;
+    typedef CGAL::Triangulation_data_structure_2<Vb, Fb>              TDS;
+    typedef CGAL::Constrained_Delaunay_triangulation_2<K, TDS, CGAL::Exact_predicates_tag> CDT_base;
+    typedef CGAL::Constrained_triangulation_plus_2<CDT_base>          CDT;
+
+    CDT cdt;
+    std::map<XY, vec3> ground_point;                       // exact 2D -> 3D
+    std::vector<Map::Halfedge*> walls;
+    for (Map::Halfedge* h : boundary)
+    {
+        const vec3& a = h->vertex()->point();
+        const vec3& b = h->opposite()->vertex()->point();
+        const vec3 c = ground.projection(b);
+        const vec3 d = ground.projection(a);
+        if (same_point(c, d))   // vertical boundary edge; no wall, no width
+            continue;
+        ground_point[XY(c.x, c.y)] = c;
+        ground_point[XY(d.x, d.y)] = d;
+        // Note: the returned Constraint_id is deliberately not used. It is
+        // null when the segment is absorbed by an existing collinear
+        // constraint (overlapping projections do occur, e.g. below roof
+        // overhangs), so the wall bottoms are recovered geometrically below
+        // instead of through the constraint hierarchy.
+        cdt.insert_constraint(K::Point_2(c.x, c.y), K::Point_2(d.x, d.y));
+        walls.push_back(h);
+    }
+    if (walls.empty())
+        return;
+
+    std::unordered_map<CDT::Face_handle, bool> in_domain_map;
+    boost::associative_property_map<std::unordered_map<CDT::Face_handle, bool> >
+        in_domain(in_domain_map);
+    CGAL::mark_domain_in_triangulation(cdt, in_domain);
+
+    // constrained triangulations may create vertices beyond the input points
+    // (at crossing constraints); those fall back to projecting onto the ground
+    auto lift = [&](auto v) -> vec3 {
+        const double x = CGAL::to_double(v->point().x());
+        const double y = CGAL::to_double(v->point().y());
+        auto pos = ground_point.find(XY(x, y));
+        if (pos != ground_point.end())
+            return pos->second;
+        return ground.projection(vec3(x, y, 0));
+    };
+
+    // the walls
+    for (Map::Halfedge* h : walls)
+    {
+        /*
+        b_______a
+        |       |
+        |       |
+        |_______|
+        c       d
+        */
+        const vec3& a = h->vertex()->point();
+        const vec3& b = h->opposite()->vertex()->point();
+        const vec3 c = ground.projection(b);
+        const vec3 d = ground.projection(a);
+
+        Polygon3d face;
+        face.push_back(a);
+        face.push_back(b);
+        // down the side below b: split at intermediate roof-boundary heights
         {
-            /*
-            b_______a
-            |       |
-            |       |
-            |_______|
-            c       d
-            */
-            Polygon3d plg;
-            const vec3 &a = it->vertex()->point();
-            plg.push_back(a);
-            const vec3 &b = it->opposite()->vertex()->point();
-            plg.push_back(b);
-            const vec3 &c = ground.projection(b);
-            plg.push_back(c);
-            const vec3 &d = ground.projection(a);
-            plg.push_back(d);
-            auto dis = length(c - d);
-            if (dis > 1e-4)
+            const std::set<double>& zs = heights_at[XY(b.x, b.y)];
+            for (auto it = zs.rbegin(); it != zs.rend(); ++it)
             {
-                polygons.push_back(plg);
+                if (*it < b.z && *it > c.z)
+                    face.push_back(vec3(b.x, b.y, *it));
             }
         }
-    }
-
-    if (polygons.empty())
-        return;
-    MapFacetAttribute<Color> color(model, "color");
-    MapBuilder builder(model);
-    builder.begin_surface();
-    int id = 0;
-    for (std::size_t i = 0; i < polygons.size(); ++i)
-    {
-        builder.begin_facet();
-        const Polygon3d &plg = polygons[i];
-        for (std::size_t j = 0; j < plg.size(); ++j)
+        // Along the bottom from c to d, including every triangulation vertex
+        // lying on the segment: those are exactly the points where the floor
+        // triangles subdivide the wall bottom (sub-constraints, overlapping
+        // collinear constraints, and constraint crossings alike).
         {
-            builder.add_vertex(plg[j]);
-            builder.add_vertex_to_facet(id);
-            ++id;
+            const K::Point_2 c2(c.x, c.y), d2(d.x, d.y);
+            std::vector<std::pair<double, vec3> > bottom;
+            for (auto vit = cdt.finite_vertices_begin(); vit != cdt.finite_vertices_end(); ++vit)
+            {
+                const K::Point_2& p2 = vit->point();
+                if (!CGAL::collinear(c2, p2, d2))
+                    continue;
+                if (!CGAL::collinear_are_ordered_along_line(c2, p2, d2))
+                    continue;
+                const double t = CGAL::to_double((p2 - c2) * (d2 - c2));
+                bottom.push_back(std::make_pair(t, lift(vit)));
+            }
+            std::sort(bottom.begin(), bottom.end(),
+                      [](const std::pair<double, vec3>& u, const std::pair<double, vec3>& v)
+                      { return u.first < v.first; });
+            for (const auto& p : bottom)
+                face.push_back(p.second);
         }
-        builder.end_facet();
-        color[builder.current_facet()] = random_color();
+        // up the side below a
+        {
+            const std::set<double>& zs = heights_at[XY(a.x, a.y)];
+            for (auto it = zs.begin(); it != zs.end(); ++it)
+            {
+                if (*it > d.z && *it < a.z)
+                    face.push_back(vec3(a.x, a.y, *it));
+            }
+        }
+        closure_faces.push_back(face);
     }
-    builder.end_surface();
 
-#endif
+    // the floor
+    for (auto fit = cdt.finite_faces_begin(); fit != cdt.finite_faces_end(); ++fit)
+    {
+        if (!get(in_domain, fit))
+            continue;
+        Polygon3d face;
+        for (int i = 0; i < 3; ++i)
+            face.push_back(lift(fit->vertex(i)));
+        closure_faces.push_back(face);
+    }
 }
 
 Map *Reconstruction::generate_footprint(PointSet *pset)

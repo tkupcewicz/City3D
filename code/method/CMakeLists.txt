@@ -11,6 +11,7 @@ set(method_HEADERS
         face_selection.h
         hypothesis_generator.h
         intersection_area.h
+        mesh_finalization.h
         method_global.h
         Modified_Otr2.h
         otr2_edge_simplify.h
@@ -26,6 +27,7 @@ set(method_SOURCES
         alpha_shape_boundary.cpp
         face_selection.cpp
         face_selection_optimization.cpp
+        mesh_finalization.cpp
         point_set_normals.cpp
         hypothesis_generator.cpp
         polyfit_info.cpp

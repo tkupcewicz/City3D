@@ -60,7 +60,8 @@ class Reconstruction
 
 	std::vector<vec3> compute_line_segment(PointSet* seg_pset, PointSet* roof_pset, Map::Facet* footprint);
 
-	void extrude_boundary_to_ground(Map* model, const Plane3d& ground, PolyFitInfo* polyfit_info);
+	void extrude_boundary_to_ground(Map* model, const Plane3d& ground,
+                                    std::vector<Polygon3d>& closure_faces);
 
 private:
     int width_;
