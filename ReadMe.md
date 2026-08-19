@@ -88,8 +88,8 @@ Our method generates a footprint for each building and then reconstructs it. Tes
     City3D_CLI <point_cloud.ply> <output_model.obj> --footprint <footprint.obj>   # reconstruct a scene with footprint data
     City3D_CLI <point_cloud.ply> <output_model.obj>                               # single building; footprint generated from the points
     ```
-    The parameters described in [Parameter Tuning](./Parameters.md) are available as command-line
-    options; run `City3D_CLI --help` for the full list. Together with the `CITY3D_BUILD_GUI` CMake option (`-DCITY3D_BUILD_GUI=OFF`),
+    The parameters described in [Parameter Tuning](./Parameters.md), as well as a wall-clock time limit for the
+    face-selection solver, are available as command-line options; run `City3D_CLI --help` for the full list. Together with the `CITY3D_BUILD_GUI` CMake option (`-DCITY3D_BUILD_GUI=OFF`),
     the command-line programs can be built and used on systems without Qt.
 
 <p align="center"> 

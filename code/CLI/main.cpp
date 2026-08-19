@@ -63,6 +63,9 @@ void print_usage(const char* program_name)
         << "  --lambda-data-fitting <F>     Weight of the data fitting term (default: 0.34).\n"
         << "  --lambda-model-height <F>     Weight of the model height term (default: 0.04).\n"
         << "  --lambda-model-complexity <F> Weight of the model complexity term (default: 0.62).\n"
+        << "  --solver-time-limit <S>   Wall-clock limit (seconds) for one face-selection\n"
+        << "                            solve; the best solution found so far is used when\n"
+        << "                            the limit is hit. 0 disables the limit (default: 600).\n"
         << "  --solver <scip|gurobi>    Solver for the face selection step (default: "
 #ifdef HAS_GUROBI
         << "gurobi"
@@ -131,6 +134,12 @@ int main(int argc, char** argv)
     const char* solver_string = "SCIP";
 #endif
 
+    // Unlike the library default (unlimited for SCIP), the CLI limits each
+    // face-selection solve to 10 minutes so a batch run cannot hang on a
+    // single pathological building; --solver-time-limit 0 restores the old
+    // behavior.
+    Method::solver_time_limit = 600.0;
+
     for (int i = 3; i < argc; ++i) {
         const char* a = argv[i];
         double v = 0.0;
@@ -168,6 +177,14 @@ int main(int argc, char** argv)
             if (!value_for(argc, argv, i, a, v)) return EXIT_FAILURE;
             Method::lambda_model_complexity = v;
             ++i;
+        } else if (std::strcmp(a, "--solver-time-limit") == 0) {
+            if (!value_for(argc, argv, i, a, v)) return EXIT_FAILURE;
+            if (v < 0) {
+                std::cerr << "--solver-time-limit must be >= 0 (0 disables the limit)" << std::endl;
+                return EXIT_FAILURE;
+            }
+            Method::solver_time_limit = v;
+            ++i;
         } else if (std::strcmp(a, "--solver") == 0) {
             std::string s;
             if (!string_for(argc, argv, i, a, s)) return EXIT_FAILURE;
@@ -201,6 +218,7 @@ int main(int argc, char** argv)
               << " lambda_model_height=" << Method::lambda_model_height
               << " lambda_model_complexity=" << Method::lambda_model_complexity
               << " solver=" << solver_string
+              << " solver_time_limit=" << Method::solver_time_limit
               << std::endl;
 
     std::cout << "loading point cloud: " << input_cloud_file << std::endl;
