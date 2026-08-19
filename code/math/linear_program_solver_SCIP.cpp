@@ -144,6 +144,11 @@ bool LinearProgramSolver::_solve_SCIP(const LinearProgram* program) {
 		double MIP_gap = 1e-4;
 		SCIP_CALL(SCIPsetRealParam(scip, "limits/gap", MIP_gap));
 
+		// stop the solver after the requested wall-clock time; the best
+		// feasible solution found so far (if any) will be used
+		if (time_limit_ > 0)
+			SCIP_CALL(SCIPsetRealParam(scip, "limits/time", time_limit_));
+
 		bool status = false;
 		// this tells scip to start the solution process
 		if (SCIPsolve(scip) == SCIP_OKAY) {
@@ -180,8 +185,12 @@ bool LinearProgramSolver::_solve_SCIP(const LinearProgram* program) {
 			std::cerr << "model was either infeasible or unbounded" << std::endl;
 			break;
 		default:
-			if (scip_status == SCIP_STATUS_TIMELIMIT) 
-				std::cerr << "time limit reached" << std::endl;
+			if (scip_status == SCIP_STATUS_TIMELIMIT) {
+				if (status)
+					std::cerr << "time limit (" << time_limit_ << " sec) reached; using the best solution found so far" << std::endl;
+				else
+					std::cerr << "time limit (" << time_limit_ << " sec) reached without a feasible solution" << std::endl;
+			}
 			break;
 		}
 

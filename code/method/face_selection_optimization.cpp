@@ -433,6 +433,7 @@ bool FaceSelection::optimize(PolyFitInfo* polyfit_info,
 	//////////////////////////////////////////////////////////////////////////
 
 	LinearProgramSolver solver;
+	solver.set_time_limit(Method::solver_time_limit);
     bool success = solver.solve(&program_, solver_name);
 	if (success) {
 		// mark results
