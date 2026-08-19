@@ -19,6 +19,10 @@ namespace Method
     //we don't have a solver to handle cases with too many candidate faces
     int max_allowed_candidate_faces = 30000;
 
+    // wall-clock time limit (in seconds) for a single face-selection solve;
+    // <= 0 keeps the solver defaults (Gurobi: 600 sec, SCIP: unlimited)
+    double solver_time_limit = 0;
+
 	//________________ names for various quality measures ____________________
 
 	std::string facet_attrib_supporting_vertex_group = "facet_supporting_vertex_group";

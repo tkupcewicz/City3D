@@ -39,8 +39,14 @@ public:
 	typedef ::LinearProgram<double>	LinearProgram;
 
 public:
-	LinearProgramSolver() {}
+	LinearProgramSolver() : time_limit_(0.0) {}
 	~LinearProgramSolver() {}
+
+	// Sets a wall-clock time limit (in seconds) for a single solve.
+	// When the limit is reached, the best feasible solution found so far
+	// (if any) is used; without one the solve fails. A value <= 0 keeps
+	// the solver defaults (Gurobi: 600 seconds; SCIP: unlimited).
+	void set_time_limit(double seconds) { time_limit_ = seconds; }
 
 	// Solves the problem and returns false if fails.
 	// NOTE: Gurobi solver recommended.
@@ -66,6 +72,7 @@ private:
 private:
 	std::vector<double> result_;
 	double				objective_value_;
+	double				time_limit_;
 };
 
 #endif  
