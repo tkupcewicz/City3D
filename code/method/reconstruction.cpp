@@ -80,7 +80,6 @@ void Reconstruction::segmentation(PointSet* pset, Map *footprint, bool simplify_
     KdTreeSearch_var kdtree = new KdTreeSearch;
     kdtree->begin();
     // I need a 2D version of the point cloud
-    std::vector<vec3> backup_points = pset->points();
     std::vector<vec3> points = pset->points();
 
     const double z_footprint = footprint->bbox().z_min();
@@ -203,10 +202,12 @@ bool Reconstruction::extract_roofs(PointSet *pset, Map *footprint)
         std::vector<VertexGroup::Ptr> &roofs = g->children();
         unsigned int min_points = Method::min_points;
         num += extract_building_roof(pset, g, min_points);
-        while (roofs.empty() && min_points > 6) // Liangliang: the number must be "> 6" to avoid infinite loops
+        while (roofs.empty())
         {
-            num += extract_building_roof(pset, g,  min_points);
             min_points *= 0.75;
+            if (min_points <= 6) // Liangliang: the number must be "> 6" to avoid infinite loops
+                break;
+            num += extract_building_roof(pset, g, min_points);
         }
         progress.next();
     }
@@ -599,7 +600,6 @@ std::vector<std::vector<int>> Reconstruction::detect_height_jump(PointSet *pset,
                                                                  double min_height, double max_height)
 {
     std::vector<std::vector<int>> im = compute_height_field(pset, footprint);
-    auto pts = pset->points();
     FacetHalfedgeCirculator cir(footprint);
     Map::Halfedge *h = cir->halfedge();
     auto ht = h->vertex()->point().z;
@@ -677,7 +677,7 @@ std::vector<vec3> Reconstruction::compute_line_segment(PointSet *seg_pset,
             const Plane3d &plane = g->plane();
             if (std::abs(plane.normal().z) < 0.3f)
                 continue;
-            auto rf = g->point_set()->points();
+            const auto &rf = g->point_set()->points();
             double avg_z = 0.;
             vec3 cen(0, 0, 0);
             std::size_t num_input = g->size();
