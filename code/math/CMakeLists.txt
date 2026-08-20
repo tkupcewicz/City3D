@@ -24,6 +24,7 @@ set(math_SOURCES
         linear_program_solver.cpp
         linear_program_solver_SCIP.cpp
         linear_program_solver_GUROBI.cpp
+        linear_program_solver_HIGHS.cpp
         )
 
 add_library(${PROJECT_NAME} STATIC ${math_SOURCES} ${math_HEADERS})
@@ -35,6 +36,11 @@ target_include_directories(${PROJECT_NAME} PUBLIC
         )
 
 target_link_libraries( ${PROJECT_NAME} basic 3rd_scip 3rd_soplex)
+
+if (TARGET highs)
+    target_compile_definitions(${PROJECT_NAME} PUBLIC HAS_HIGHS)
+    target_link_libraries(${PROJECT_NAME} highs)
+endif ()
 
 include(../cmake/FindGUROBI.cmake)
 if (GUROBI_FOUND)

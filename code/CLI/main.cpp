@@ -66,8 +66,10 @@ void print_usage(const char* program_name)
         << "  --solver-time-limit <S>   Wall-clock limit (seconds) for one face-selection\n"
         << "                            solve; the best solution found so far is used when\n"
         << "                            the limit is hit. 0 disables the limit (default: 600).\n"
-        << "  --solver <scip|gurobi>    Solver for the face selection step (default: "
-#ifdef HAS_GUROBI
+        << "  --solver <scip|gurobi|highs>  Solver for the face selection step (default: "
+#if defined(HAS_HIGHS)
+        << "highs"
+#elif defined(HAS_GUROBI)
         << "gurobi"
 #else
         << "scip"
@@ -126,7 +128,10 @@ int main(int argc, char** argv)
     std::string footprint_file;
     std::string save_footprint_file;
 
-#ifdef HAS_GUROBI
+#if defined(HAS_HIGHS)
+    LinearProgramSolver::SolverName solver_name = LinearProgramSolver::HIGHS;
+    const char* solver_string = "HiGHS";
+#elif defined(HAS_GUROBI)
     LinearProgramSolver::SolverName solver_name = LinearProgramSolver::GUROBI;
     const char* solver_string = "Gurobi";
 #else
@@ -191,6 +196,14 @@ int main(int argc, char** argv)
             if (s == "scip") {
                 solver_name = LinearProgramSolver::SCIP;
                 solver_string = "SCIP";
+            } else if (s == "highs") {
+#ifdef HAS_HIGHS
+                solver_name = LinearProgramSolver::HIGHS;
+                solver_string = "HiGHS";
+#else
+                std::cerr << "this build has no HiGHS support (configure with -DCITY3D_WITH_HIGHS=ON)" << std::endl;
+                return EXIT_FAILURE;
+#endif
             } else if (s == "gurobi") {
 #ifdef HAS_GUROBI
                 solver_name = LinearProgramSolver::GUROBI;
@@ -200,7 +213,7 @@ int main(int argc, char** argv)
                 return EXIT_FAILURE;
 #endif
             } else {
-                std::cerr << "unknown solver: " << s << " (expected 'scip' or 'gurobi')" << std::endl;
+                std::cerr << "unknown solver: " << s << " (expected 'scip', 'gurobi' or 'highs')" << std::endl;
                 return EXIT_FAILURE;
             }
             ++i;

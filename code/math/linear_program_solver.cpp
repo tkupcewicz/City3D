@@ -34,6 +34,10 @@ bool LinearProgramSolver::solve(const LinearProgram* program, SolverName solver 
 	case GUROBI:
 		return _solve_GUROBI(program);
 #endif
+#ifdef HAS_HIGHS
+	case HIGHS:
+		return _solve_HIGHS(program);
+#endif
 	case SCIP:
 	default: // use SCIP
 		return _solve_SCIP(program);

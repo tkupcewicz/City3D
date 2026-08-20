@@ -33,6 +33,9 @@ public:
 #ifdef HAS_GUROBI
 	    GUROBI,
 #endif
+#ifdef HAS_HIGHS
+	    HIGHS,
+#endif
 	    SCIP
 	};
 
@@ -66,6 +69,9 @@ public:
 private:
 #ifdef HAS_GUROBI
 	bool _solve_GUROBI(const LinearProgram* program);
+#endif
+#ifdef HAS_HIGHS
+	bool _solve_HIGHS(const LinearProgram* program);
 #endif
 	bool _solve_SCIP(const LinearProgram* program);
 
