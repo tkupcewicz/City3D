@@ -198,7 +198,6 @@ std::vector<vec2> regularize_segments(std::vector<Point_2> contour)
     //compare our method with CGAL's method
     std::vector<vec2> regularized = rg.reg_ply(plys);
 
-    std::vector<vec2> regularized_cgal = regularize_cgal(contour);
     //remove the collinear points
     regularized = remove_collinear_point(regularized);
     Polygon_2 regularized_plg;

@@ -9,7 +9,7 @@
 #include "cgal_types.h" 
 
 
-FT Otr2_edge_sim::max_distance(std::vector<Point> p, Otr_2 &otr2)
+FT Otr2_edge_sim::max_distance(const std::vector<Point> &p, Otr_2 &otr2)
 {
     std::vector<Point> isolated_points;
     std::vector<Segment> segments;
@@ -32,7 +32,7 @@ FT Otr2_edge_sim::max_distance(std::vector<Point> p, Otr_2 &otr2)
     return current_dist;
 }
 
-std::vector<vec3> Otr2_edge_sim::edge_simplify(std::vector<std::vector<int>> edge_point,
+std::vector<vec3> Otr2_edge_sim::edge_simplify(const std::vector<std::vector<int>> &edge_point,
                                                Map::Facet *footprint,
                                                double distance)
 {
