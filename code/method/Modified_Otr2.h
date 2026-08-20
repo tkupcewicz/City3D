@@ -569,40 +569,6 @@ Furthermore, we can relocate the vertices by calling `relocate_all_points()`.
 			m_dt.assign_samples(samples.begin(), samples.end());
 
 			update_cost(hull.begin(), hull.end());
-			FT m_dis = 0.1;
-			FT max_d = -1.;
-			for (Finite_edges_iterator ei = m_dt.finite_edges_begin(); ei != m_dt.finite_edges_end(); ++ei)
-			{
-				Edge edge = *ei;
-				if (m_dt.is_ghost(edge))
-					continue;
-
-				int index = edge.second;
-				Vertex_handle source = edge.first->vertex((index + 1) % 3);
-				Vertex_handle target = edge.first->vertex((index + 2) % 3);
-
-				Segment segment = m_traits.construct_segment_2_object()(
-					source->point(), target->point());
-				FT min_dist = 1e30;
-				for (std::size_t vi = 0; vi < input_points.size(); ++vi)
-				{
-					Point vp = input_points[vi];
-					FT vp_dist = m_dt.compute_distance2(vp, segment);
-					if (vp_dist < min_dist)
-						min_dist = vp_dist;
-				}
-
-				if (min_dist > max_d)
-				{
-					max_d = min_dist;
-				}
-
-			}
-			if (max_d > m_dis)
-			{
-//		std::cout<<"this is nan case"<<std::endl;
-//		return false ;
-			}
 
 			if (m_mchoice == 0)
 				push_stencil_to_pqueue(hull.begin(), hull.end());
