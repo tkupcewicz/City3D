@@ -436,6 +436,11 @@ bool FaceSelection::optimize(PolyFitInfo* polyfit_info,
 	solver.set_time_limit(Method::solver_time_limit);
     bool success = solver.solve(&program_, solver_name);
 	if (success) {
+		// the objective is a useful diagnostic for comparing solvers: two
+		// correct solvers must agree within the configured relative gap.
+		// (std::cout, not Logger::out - the CLI programs register no logger
+		// client, and the line must be visible there.)
+		std::cout << "face selection objective: " << solver.get_objective_value() << std::endl;
 		// mark results
 		const std::vector<double>& X = solver.get_result();
 		std::vector<Map::Facet*> to_delete;
