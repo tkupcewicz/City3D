@@ -53,7 +53,6 @@ bool LinearProgramSolver::_solve_SCIP(const LinearProgram* program) {
 		SCIP_CALL(SCIPcreateProbBasic(scip, "PolyFit"));
 
 		// set the objective sense to maximize, default is minimize
-		SCIP_CALL(SCIPfreeTransform(scip));
 		SCIP_CALL(SCIPsetObjsense(scip, program->objective_sense() == LinearProgram::MINIMIZE ? SCIP_OBJSENSE_MINIMIZE : SCIP_OBJSENSE_MAXIMIZE));
 
 		// create variables
@@ -66,8 +65,7 @@ bool LinearProgramSolver::_solve_SCIP(const LinearProgram* program) {
 			double lb, ub;
 			var.get_double_bounds(lb, ub);
 
-			SCIP_CALL(SCIPfreeTransform(scip));
-			// The true objective coefficient will be set later in ExtractObjective.
+				// The true objective coefficient will be set later in ExtractObjective.
 			double tmp_obj_coef = 0.0;
 			switch (var.variable_type())
 			{
@@ -115,8 +113,7 @@ bool LinearProgramSolver::_solve_SCIP(const LinearProgram* program) {
 			double lb, ub;
 			cstr.get_double_bounds(lb, ub);
 
-			SCIP_CALL(SCIPfreeTransform(scip));
-			SCIP_CALL(SCIPcreateConsLinear(scip, &cons, name.data(), cstr_coeffs.size(), cstr_variables.data(), cstr_values.data(), lb, ub, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE));
+				SCIP_CALL(SCIPcreateConsLinear(scip, &cons, name.data(), cstr_coeffs.size(), cstr_variables.data(), cstr_values.data(), lb, ub, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE));
 			SCIP_CALL(SCIPaddCons(scip, cons));			// add the constraint to scip
 
 			// store the constraint for later on
@@ -132,17 +129,23 @@ bool LinearProgramSolver::_solve_SCIP(const LinearProgram* program) {
 		for (; it != obj_coeffs.end(); ++it) {
 			std::size_t var_idx = it->first;
 			double coeff = it->second;
-			SCIP_CALL(SCIPfreeTransform(scip));
-			SCIP_CALL(SCIPchgVarObj(scip, scip_variables[var_idx], coeff));
+				SCIP_CALL(SCIPchgVarObj(scip, scip_variables[var_idx], coeff));
 		}
 
-		// set SCIP parameters
-		double tolerance = 1e-7;
-		SCIP_CALL(SCIPsetRealParam(scip, "numerics/feastol", tolerance));
-		SCIP_CALL(SCIPsetRealParam(scip, "numerics/dualfeastol", tolerance));
-		SCIP_CALL(SCIPsetIntParam(scip, "presolving/maxrounds", -1));  // enable presolve
-		double MIP_gap = 1e-4;
+		// set SCIP parameters. The numerical tolerances are left at their
+		// defaults: the model coefficients are small integers, and tightening
+		// the tolerances only makes every LP re-solve more expensive.
+		//
+		// The objective weights are heuristic quality measures (point counts,
+		// areas), so proving the last 1% of the gap costs most of the solve
+		// time without changing which faces are selected in practice.
+		double MIP_gap = 1e-2;
 		SCIP_CALL(SCIPsetRealParam(scip, "limits/gap", MIP_gap));
+		// find a good incumbent early, so gap/time limits have something to
+		// return, and let presolve upgrade the constraints to specialized
+		// constraint handlers
+		SCIP_CALL(SCIPsetHeuristics(scip, SCIP_PARAMSETTING_AGGRESSIVE, TRUE));
+		SCIP_CALL(SCIPsetPresolving(scip, SCIP_PARAMSETTING_AGGRESSIVE, TRUE));
 
 		// stop the solver after the requested wall-clock time; the best
 		// feasible solution found so far (if any) will be used
