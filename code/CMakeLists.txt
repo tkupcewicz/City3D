@@ -82,7 +82,9 @@ option(CITY3D_WITH_HIGHS "Build the HiGHS solver backend (recommended; faster th
 add_subdirectory(3rd_party/3rd_scip)
 add_subdirectory(3rd_party/3rd_soplex)
 if (CITY3D_WITH_HIGHS)
-    # build only the HiGHS library, none of its tooling
+    # build only the HiGHS library, none of its tooling; static, so the
+    # CLI binaries carry no libhighs runtime dependency
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
     set(BUILD_CXX_EXE OFF CACHE BOOL "" FORCE)
     set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
     set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
